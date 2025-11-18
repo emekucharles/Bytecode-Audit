@@ -1,0 +1,288 @@
+# Bytecode Verifier Smart Contract
+
+A secure Clarity smart contract for the Stacks blockchain that enables bytecode submission, verification, and management with role-based access control.
+
+## Overview
+
+The Bytecode Verifier contract provides a decentralized system for submitting, verifying, and managing bytecode with comprehensive validation rules. It features authorized verifiers, immutable records, and secure data handling.
+
+## Features
+
+- **Bytecode Submission**: Users can submit bytecode with metadata for verification
+- **Role-Based Verification**: Only authorized verifiers can approve bytecode
+- **Content Storage**: Stores bytecode content with cryptographic hashing
+- **Access Control**: Owner-only administrative functions
+- **Verification Tracking**: Maintains statistics for verifiers and total verifications
+- **Secure Validation**: All inputs are validated before use to prevent security issues
+
+## Contract Architecture
+
+### Constants
+
+| Constant | Value | Description |
+|----------|-------|-------------|
+| `contract-owner` | tx-sender | The principal that deployed the contract |
+| `max-bytecode-length` | 10000 bytes | Maximum allowed bytecode size |
+
+### Error Codes
+
+| Code | Constant | Description |
+|------|----------|-------------|
+| u100 | `err-owner-only` | Action restricted to contract owner |
+| u101 | `err-not-found` | Record not found |
+| u102 | `err-already-verified` | Bytecode already verified |
+| u103 | `err-invalid-bytecode` | Invalid bytecode format |
+| u104 | `err-invalid-hash` | Invalid hash format |
+| u105 | `err-unauthorized` | Unauthorized access |
+| u106 | `err-invalid-length` | Bytecode exceeds max length |
+| u107 | `err-invalid-metadata` | Invalid or empty metadata |
+| u108 | `err-invalid-principal` | Invalid principal address |
+
+## Data Structures
+
+### Bytecode Records
+```clarity
+{
+    submitter: principal,        // Who submitted the bytecode
+    verified: bool,              // Verification status
+    verifier: (optional principal), // Who verified it
+    block-height: uint,          // Block height at submission
+    metadata: (string-ascii 256) // Additional information
+}
+```
+
+### Authorized Verifiers
+```clarity
+{
+    authorized: bool,           // Authorization status
+    verification-count: uint    // Number of verifications performed
+}
+```
+
+### Bytecode Content
+```clarity
+{
+    content: (buff 1024)        // The actual bytecode content
+}
+```
+
+## Public Functions
+
+### 1. Submit Bytecode
+```clarity
+(submit-bytecode (bytecode (buff 1024)) (metadata (string-ascii 256)))
+```
+Submits bytecode for verification.
+
+**Parameters:**
+- `bytecode`: The bytecode to submit (max 1024 bytes in this chunk)
+- `metadata`: Descriptive metadata (max 256 ASCII characters)
+
+**Returns:** `(response (buff 32) uint)` - The SHA256 hash of the bytecode
+
+**Requirements:**
+- Metadata must not be empty
+- Bytecode length must be ≤ 10000 bytes
+- Bytecode hash must not already exist
+
+---
+
+### 2. Verify Bytecode
+```clarity
+(verify-bytecode (bytecode-hash (buff 32)))
+```
+Verifies submitted bytecode (authorized verifiers only).
+
+**Parameters:**
+- `bytecode-hash`: The SHA256 hash of the bytecode to verify
+
+**Returns:** `(response bool uint)`
+
+**Requirements:**
+- Caller must be an authorized verifier
+- Bytecode must exist and not be already verified
+- Hash must be valid (32 bytes)
+
+---
+
+### 3. Revoke Verification
+```clarity
+(revoke-verification (bytecode-hash (buff 32)))
+```
+Revokes verification status (owner only).
+
+**Parameters:**
+- `bytecode-hash`: The hash of the bytecode
+
+**Returns:** `(response bool uint)`
+
+**Requirements:**
+- Caller must be contract owner
+- Bytecode record must exist
+- Hash must be valid
+
+---
+
+### 4. Add Verifier
+```clarity
+(add-verifier (verifier principal))
+```
+Adds an authorized verifier (owner only).
+
+**Parameters:**
+- `verifier`: Principal address to authorize
+
+**Returns:** `(response bool uint)`
+
+**Requirements:**
+- Caller must be contract owner
+- Principal must be valid
+
+---
+
+### 5. Remove Verifier
+```clarity
+(remove-verifier (verifier principal))
+```
+Removes verifier authorization (owner only).
+
+**Parameters:**
+- `verifier`: Principal address to deauthorize
+
+**Returns:** `(response bool uint)`
+
+**Requirements:**
+- Caller must be contract owner
+- Verifier must exist
+- Principal must be valid
+
+---
+
+### 6. Delete Bytecode
+```clarity
+(delete-bytecode (bytecode-hash (buff 32)))
+```
+Deletes a bytecode record (owner or submitter only).
+
+**Parameters:**
+- `bytecode-hash`: The hash of the bytecode to delete
+
+**Returns:** `(response bool uint)`
+
+**Requirements:**
+- Caller must be owner or original submitter
+- Bytecode must exist
+- Hash must be valid
+
+## Read-Only Functions
+
+### Query Functions
+
+```clarity
+;; Get complete bytecode record
+(get-bytecode-record (bytecode-hash (buff 32)))
+
+;; Check if bytecode is verified
+(is-bytecode-verified (bytecode-hash (buff 32)))
+
+;; Check if principal is authorized verifier
+(is-authorized-verifier (verifier principal))
+
+;; Get verifier statistics
+(get-verifier-stats (verifier principal))
+
+;; Get total verifications count
+(get-total-verifications)
+
+;; Get total verifier count
+(get-verifier-count)
+
+;; Get bytecode content
+(get-bytecode-content (bytecode-hash (buff 32)))
+
+;; Validate hash format
+(validate-hash (hash (buff 32)))
+```
+
+## Usage Examples
+
+### Submitting Bytecode
+
+```clarity
+;; Submit bytecode for verification
+(contract-call? .bytecode-verifier submit-bytecode 
+    0x6060604052... ;; Your bytecode
+    "MyContract v1.0 - Main implementation"
+)
+;; Returns: (ok 0x7a3d2f8c...)
+```
+
+### Verifying Bytecode (as authorized verifier)
+
+```clarity
+;; Verify the submitted bytecode
+(contract-call? .bytecode-verifier verify-bytecode 
+    0x7a3d2f8c... ;; Bytecode hash from submission
+)
+;; Returns: (ok true)
+```
+
+### Checking Verification Status
+
+```clarity
+;; Check if bytecode is verified
+(contract-call? .bytecode-verifier is-bytecode-verified 
+    0x7a3d2f8c...
+)
+;; Returns: (ok true)
+```
+
+### Managing Verifiers (as owner)
+
+```clarity
+;; Add a new verifier
+(contract-call? .bytecode-verifier add-verifier 
+    'SP2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7
+)
+
+;; Check verifier stats
+(contract-call? .bytecode-verifier get-verifier-stats 
+    'SP2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7
+)
+```
+
+## Security Features
+
+1. **Input Validation**: All user inputs are validated before use
+2. **Access Control**: Role-based permissions for sensitive operations
+3. **Hash Integrity**: SHA256 hashing for bytecode identification
+4. **Immutable Records**: Verification history is preserved
+5. **Length Limits**: Protection against oversized submissions
+6. **Principal Validation**: Prevents invalid or malicious addresses
+
+## Deployment
+
+### Prerequisites
+- Clarinet CLI installed
+- Stacks blockchain testnet/mainnet access
+
+### Steps
+
+1. **Clone and setup:**
+```bash
+git clone <your-repo>
+cd bytecode-verifier
+clarinet integrate
+```
+
+2. **Test locally:**
+```bash
+clarinet test
+```
+
+3. **Deploy:**
+```bash
+clarinet deploy --testnet
+# or
+clarinet deploy --mainnet
+```
